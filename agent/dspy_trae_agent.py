@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 from .base_agent import DSPyBaseAgent, AgentExecution
+from ..utils.config import DSPyTraeAgentConfig, get_default_config
 
 
 class DSPyTraeAgent(DSPyBaseAgent):
@@ -16,44 +17,79 @@ class DSPyTraeAgent(DSPyBaseAgent):
 
     def __init__(
         self,
+        config: Optional[DSPyTraeAgentConfig] = None,
         model: Optional[str] = None,
-        max_steps: int = 10,
+        max_steps: Optional[int] = None,
         tool_names: Optional[List[str]] = None,
+        system_prompt: Optional[str] = None,
         project_path: Optional[str] = None,
         base_commit: Optional[str] = None,
         must_patch: str = "false",
         patch_path: Optional[str] = None,
         mcp_servers_config: Optional[Dict[str, Any]] = None,
         allow_mcp_servers: Optional[List[str]] = None,
+        **kwargs
     ):
         """
         Initialize the DSPy TraeAgent.
 
         Args:
+            config: Configuration object. If provided, other parameters are ignored.
             model: The model to use (e.g., "gpt-4", "claude-3-sonnet")
             max_steps: Maximum number of steps the agent can take
             tool_names: List of tool names to include. If None, uses default trae-agent tools
+            system_prompt: Optional system prompt to use
             project_path: Path to the project root directory
             base_commit: Base commit for diff generation
             must_patch: Whether a patch is required ("true" or "false")
             patch_path: Path to save the generated patch
             mcp_servers_config: MCP server configuration
             allow_mcp_servers: List of allowed MCP server names
+            **kwargs: Additional configuration parameters
         """
-        # Initialize base agent with TraeAgent-specific system prompt
-        super().__init__(
-            model=model,
-            max_steps=max_steps,
-            tool_names=tool_names,
-            system_prompt=self._get_trae_agent_system_prompt(),
-        )
+        # Handle configuration
+        if config is None:
+            config = get_default_config()
 
-        self.project_path = project_path
-        self.base_commit = base_commit
-        self.must_patch = must_patch.lower() == "true"
-        self.patch_path = patch_path
-        self.mcp_servers_config = mcp_servers_config or {}
-        self.allow_mcp_servers = allow_mcp_servers or []
+            # Override with provided parameters
+            if model is not None:
+                config.model.model = model
+            if max_steps is not None:
+                config.max_steps = max_steps
+            if tool_names is not None:
+                config.tools = tool_names
+            if system_prompt is not None:
+                config.system_prompt = system_prompt
+            if project_path is not None:
+                config.project_path = project_path
+            if base_commit is not None:
+                config.base_commit = base_commit
+            if must_patch is not None:
+                config.must_patch = must_patch
+            if patch_path is not None:
+                config.patch_path = patch_path
+            if mcp_servers_config is not None:
+                config.mcp_servers_config = mcp_servers_config
+            if allow_mcp_servers is not None:
+                config.allow_mcp_servers = allow_mcp_servers
+
+            # Apply any additional kwargs
+            config = config.copy_with_updates(**kwargs)
+
+        # Set TraeAgent-specific system prompt if not provided
+        if not config.system_prompt:
+            config.system_prompt = self._get_trae_agent_system_prompt()
+
+        # Initialize base agent
+        super().__init__(config=config)
+
+        # TraeAgent-specific attributes
+        self.project_path = config.project_path
+        self.base_commit = config.base_commit
+        self.must_patch = config.must_patch.lower() == "true"
+        self.patch_path = config.patch_path
+        self.mcp_servers_config = config.mcp_servers_config or {}
+        self.allow_mcp_servers = config.allow_mcp_servers or []
         self.mcp_tools: List[Any] = []
         self.mcp_clients: List[Any] = []
 
@@ -63,7 +99,8 @@ class DSPyTraeAgent(DSPyBaseAgent):
 
     def _get_trae_agent_system_prompt(self) -> str:
         """Get the TraeAgent-specific system prompt."""
-        return """You are TraeAgent, an AI assistant specialized for software engineering tasks.
+        return """\
+You are TraeAgent, an AI assistant specialized for software engineering tasks.
 
 Your primary role is to help with code analysis, debugging, refactoring, and development tasks using the available tools.
 
@@ -343,6 +380,7 @@ Remember: Quality and correctness are paramount. Always verify your work before 
             project_path: Path to the project root directory
         """
         self.project_path = project_path
+        self.config.project_path = project_path
 
     def set_base_commit(self, base_commit: str):
         """
@@ -352,6 +390,7 @@ Remember: Quality and correctness are paramount. Always verify your work before 
             base_commit: Git commit hash or reference
         """
         self.base_commit = base_commit
+        self.config.base_commit = base_commit
 
     def set_patch_requirements(self, must_patch: bool, patch_path: Optional[str] = None):
         """
@@ -362,8 +401,10 @@ Remember: Quality and correctness are paramount. Always verify your work before 
             patch_path: Path to save the generated patch
         """
         self.must_patch = must_patch
+        self.config.must_patch = "true" if must_patch else "false"
         if patch_path:
             self.patch_path = patch_path
+            self.config.patch_path = patch_path
 
     async def cleanup_mcp_clients(self) -> None:
         """Clean up MCP clients to prevent resource leaks."""
