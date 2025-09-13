@@ -1,10 +1,14 @@
-# Copyright (c) 2025 ByteDance Ltd. and/or its affiliates
+
+```# Copyright (c) 2025 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: MIT
 
-"""Configuration utilities for DSPy trae-agent."""
+"""Configuration utilities for DSPy trae-agent with DSPy provider integration."""
 
+import os
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
+
+import dspy
 
 
 @dataclass
@@ -18,6 +22,18 @@ class ModelConfig:
     top_p: float = 1.0
     frequency_penalty: float = 0.0
     presence_penalty: float = 0.0
+
+    def to_dspy_lm(self) -> dspy.LM:
+        """Convert to DSPy LM instance."""
+        return dspy.LM(
+            model=self.model,
+            model_type=self.model_provider,
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+            top_p=self.top_p,
+            frequency_penalty=self.frequency_penalty,
+            presence_penalty=self.presence_penalty,
+        )
 
 
 @dataclass
@@ -52,203 +68,247 @@ class DSPyTraeAgentConfig:
     # Project configuration
     project_path: Optional[str] = None
     base_commit: Optional[str] = None
-    must_patch: bool = False
+    must_patch: str = "false"
     patch_path: Optional[str] = None
 
     # MCP configuration
-    mcp_servers: Dict[str, MCPServerConfig] = field(default_factory=dict)
-    allow_mcp_servers: List[str] = field(default_factory=list)
+    mcp_servers_config: Dict[str, MCPServerConfig] = field(default_factory=dict)
+    allow_mcp_servers: Optional[List[str]] = None
 
-    # Execution configuration
-    enable_trajectory_recording: bool = False
-    enable_cli_console: bool = False
-    parallel_tool_calls: bool = True
-
-    # Advanced configuration
-    timeout: float = 120.0
-    retry_attempts: int = 3
-    verbose: bool = False
+    # Optimization configuration
+    optimization: Dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_dict(cls, config_dict: Dict[str, Any]) -> "DSPyTraeAgentConfig":
-        """Create configuration from a dictionary."""
-        # Handle model config
-        model_config_dict = config_dict.pop("model", {})
-        model_config = ModelConfig(**model_config_dict)
+    def from_env(cls) -> "DSPyTraeAgentConfig":
+        """Create configuration from environment variables."""
+        config = cls()
 
-        # Handle MCP servers
-        mcp_servers_dict = config_dict.pop("mcp_servers", {})
-        mcp_servers = {
-            name: MCPServerConfig(**server_config)
-            for name, server_config in mcp_servers_dict.items()
-        }
+        # Model configuration from environment
+        config.model.model = os.getenv("DSPY_MODEL", config.model.model)
+        config.model.model_provider = os.getenv("DSPY_MODEL_PROVIDER", config.model.model_provider)
+        config.model.temperature = float(os.getenv("DSPY_TEMPERATURE", config.model.temperature))
+        config.model.max_tokens = int(os.getenv("DSPY_MAX_TOKENS", config.model.max_tokens))
+        config.model.top_p = float(os.getenv("DSPY_TOP_P", config.model.top_p))
+        config.model.frequency_penalty = float(os.getenv("DSPY_FREQUENCY_PENALTY", config.model.frequency_penalty))
+        config.model.presence_penalty = float(os.getenv("DSPY_PRESENCE_PENALTY", config.model.presence_penalty))
 
-        # Create main config
-        return cls(
-            model=model_config,
-            mcp_servers=mcp_servers,
-            **config_dict
-        )
+        # Agent configuration from environment
+        config.max_steps = int(os.getenv("TRAE_MAX_STEPS", config.max_steps))
+        config.project_path = os.getenv("TRAE_PROJECT_PATH", config.project_path)
+        config.base_commit = os.getenv("TRAE_BASE_COMMIT", config.base_commit)
+        config.must_patch = os.getenv("TRAE_MUST_PATCH", config.must_patch)
+        config.patch_path = os.getenv("TRAE_PATCH_PATH", config.patch_path)
+
+        # Tools configuration
+        tools_env = os.getenv("TRAE_TOOLS")
+        if tools_env:
+            config.tools = [tool.strip() for tool in tools_env.split(",")]
+
+        return config
+
+    @classmethod
+    def from_dspy_settings(cls) -> "DSPyTraeAgentConfig":
+        """Create configuration from DSPy settings."""
+        config = cls()
+
+        # Get DSPy LM configuration
+        if hasattr(dspy.settings, 'lm') and dspy.settings.lm is not None:
+            lm = dspy.settings.lm
+            config.model.model = getattr(lm, 'model', config.model.model)
+            config.model.model_provider = getattr(lm, 'model_type', config.model.model_provider)
+            config.model.temperature = getattr(lm, 'temperature', config.model.temperature)
+            config.model.max_tokens = getattr(lm, 'max_tokens', config.model.max_tokens)
+            config.model.top_p = getattr(lm, 'top_p', config.model.top_p)
+            config.model.frequency_penalty = getattr(lm, 'frequency_penalty', config.model.frequency_penalty)
+            config.model.presence_penalty = getattr(lm, 'presence_penalty', config.model.presence_penalty)
+
+        return config
+
+    def configure_dspy(self) -> None:
+        """Configure DSPy settings with this configuration."""
+        # Set up the language model
+        lm = self.model.to_dspy_lm()
+        dspy.settings.configure(lm=lm)
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert configuration to a dictionary."""
-        result = {
-            "model": self.model.__dict__,
-            "max_steps": self.max_steps,
-            "system_prompt": self.system_prompt,
-            "tools": self.tools,
-            "project_path": self.project_path,
-            "base_commit": self.base_commit,
-            "must_patch": self.must_patch,
-            "patch_path": self.patch_path,
-            "mcp_servers": {
-                name: server.__dict__
-                for name, server in self.mcp_servers.items()
-            },
-            "allow_mcp_servers": self.allow_mcp_servers,
-            "enable_trajectory_recording": self.enable_trajectory_recording,
-            "enable_cli_console": self.enable_cli_console,
-            "parallel_tool_calls": self.parallel_tool_calls,
-            "timeout": self.timeout,
-            "retry_attempts": self.retry_attempts,
-            "verbose": self.verbose,
-        }
+        """Convert configuration to dictionary."""
+        from dataclasses import asdict
+        return asdict(self)
 
-        # Remove None values
-        return {k: v for k, v in result.items() if v is not None}
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "DSPyTraeAgentConfig":
+        """Create configuration from dictionary."""
+        # Handle nested dataclasses
+        if 'model' in data and isinstance(data['model'], dict):
+            data['model'] = ModelConfig(**data['model'])
+
+        if 'mcp_servers_config' in data:
+            servers = {}
+            for name, server_data in data['mcp_servers_config'].items():
+                if isinstance(server_data, dict):
+                    servers[name] = MCPServerConfig(**server_data)
+            data['mcp_servers_config'] = servers
+
+        return cls(**data)
+
+    @classmethod
+    def load_from_file(cls, file_path: str) -> "DSPyTraeAgentConfig":
+        """Load configuration from JSON or YAML file."""
+        import json
+        from pathlib import Path
+
+        path = Path(file_path)
+        if not path.exists():
+            raise FileNotFoundError(f"Configuration file not found: {file_path}")
+
+        with open(path, 'r', encoding='utf-8') as f:
+            if path.suffix.lower() in ['.yaml', '.yml']:
+                import yaml
+                data = yaml.safe_load(f)
+            else:
+                data = json.load(f)
+
+        return cls.from_dict(data)
+
+    def save_to_file(self, file_path: str) -> None:
+        """Save configuration to JSON or YAML file."""
+        import json
+        from pathlib import Path
+
+        path = Path(file_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        data = self.to_dict()
+
+        with open(path, 'w', encoding='utf-8') as f:
+            if path.suffix.lower() in ['.yaml', '.yml']:
+                import yaml
+                yaml.dump(data, f, default_flow_style=False, indent=2)
+            else:
+                json.dump(data, f, indent=2)
 
     def validate(self) -> List[str]:
-        """Validate the configuration and return a list of errors."""
+        """Validate configuration and return list of errors."""
         errors = []
 
-        # Validate model config
+        # Validate model configuration
         if not self.model.model:
             errors.append("Model name is required")
 
-        if self.model.temperature < 0 or self.model.temperature > 2:
-            errors.append("Temperature must be between 0 and 2")
+        if not self.model.model_provider:
+            errors.append("Model provider is required")
 
+        if not 0.0 <= self.model.temperature <= 2.0:
+            errors.append("Temperature must be between 0.0 and 2.0")
+
+        if self.model.max_tokens <= 0:
+            errors.append("Max tokens must be positive")
+
+        if not 0.0 <= self.model.top_p <= 1.0:
+            errors.append("Top-p must be between 0.0 and 1.0")
+
+        # Validate agent configuration
         if self.max_steps <= 0:
             errors.append("Max steps must be positive")
 
-        if self.must_patch and not self.patch_path:
-            errors.append("Patch path is required when must_patch is True")
+        # Validate project configuration
+        if self.must_patch.lower() not in ["true", "false"]:
+            errors.append("Must patch must be 'true' or 'false'")
 
-        if self.project_path and not self.project_path.startswith('/'):
-            errors.append("Project path must be absolute")
-
-        # Validate tool names
+        # Validate tools
         valid_tools = {
-            "bash",
-            "str_replace_based_edit_tool",
-            "json_edit_tool",
-            "sequentialthinking",
-            "task_done"
+            "bash", "str_replace_based_edit_tool", "json_edit_tool",
+            "sequentialthinking", "task_done"
         }
-
         for tool in self.tools:
             if tool not in valid_tools:
-                errors.append(f"Unknown tool: {tool}")
-
-        # Validate MCP servers
-        for server_name in self.allow_mcp_servers:
-            if server_name not in self.mcp_servers:
-                errors.append(f"MCP server '{server_name}' is allowed but not configured")
+                errors.append(f"Invalid tool: {tool}")
 
         return errors
 
-    def is_valid(self) -> bool:
-        """Check if the configuration is valid."""
-        return len(self.validate()) == 0
-
-    def get_effective_tools(self) -> List[str]:
-        """Get the effective list of tools to use."""
-        if not self.allow_mcp_servers:
-            return self.tools
-
-        # Start with base tools
-        effective_tools = self.tools.copy()
-
-        # Add MCP tools for allowed servers
-        for server_name in self.allow_mcp_servers:
-            if server_name in self.mcp_servers:
-                # In a real implementation, we would discover tools from MCP
-                # For now, we'll just add a placeholder
-                effective_tools.append(f"mcp_{server_name}")
-
-        return effective_tools
+    def copy_with_updates(self, **updates) -> "DSPyTraeAgentConfig":
+        """Create a copy of the configuration with updates."""
+        data = self.to_dict()
+        data.update(updates)
+        return self.from_dict(data)
 
 
-def load_config_from_file(file_path: str) -> DSPyTraeAgentConfig:
-    """Load configuration from a JSON or YAML file."""
-    import json
-    import yaml
-    from pathlib import Path
-
-    path = Path(file_path)
-
-    if not path.exists():
-        raise FileNotFoundError(f"Configuration file not found: {file_path}")
-
-    with open(path, 'r', encoding='utf-8') as f:
-        if path.suffix.lower() in ['.yaml', '.yml']:
-            config_dict = yaml.safe_load(f)
-        elif path.suffix.lower() == '.json':
-            config_dict = json.load(f)
-        else:
-            raise ValueError(f"Unsupported configuration file format: {path.suffix}")
-
-    return DSPyTraeAgentConfig.from_dict(config_dict)
+def configure_dspy_from_env() -> None:
+    """Configure DSPy from environment variables using trae-agent config."""
+    config = DSPyTraeAgentConfig.from_env()
+    config.configure_dspy()
 
 
-def save_config_to_file(config: DSPyTraeAgentConfig, file_path: str):
-    """Save configuration to a JSON or YAML file."""
-    import json
-    import yaml
-    from pathlib import Path
-
-    path = Path(file_path)
-    config_dict = config.to_dict()
-
-    # Create parent directories if they don't exist
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    with open(path, 'w', encoding='utf-8') as f:
-        if path.suffix.lower() in ['.yaml', '.yml']:
-            yaml.dump(config_dict, f, default_flow_style=False, indent=2)
-        elif path.suffix.lower() == '.json':
-            json.dump(config_dict, f, indent=2)
-        else:
-            raise ValueError(f"Unsupported configuration file format: {path.suffix}")
+def configure_dspy_from_file(file_path: str) -> None:
+    """Configure DSPy from configuration file."""
+    config = DSPyTraeAgentConfig.load_from_file(file_path)
+    config.configure_dspy()
 
 
-def create_default_config() -> DSPyTraeAgentConfig:
-    """Create a default configuration for development/testing."""
+def get_default_config() -> DSPyTraeAgentConfig:
+    """Get default configuration with sensible defaults."""
     return DSPyTraeAgentConfig(
         model=ModelConfig(
             model="gpt-4",
-            temperature=0.1,
-            max_tokens=4000
+            model_provider="openai",
+            temperature=0.7,
+            max_tokens=4000,
         ),
         max_steps=15,
-        tools=["bash", "str_replace_based_edit_tool", "sequentialthinking", "task_done"],
-        enable_trajectory_recording=True,
-        enable_cli_console=True,
-        verbose=True
+        tools=["bash", "str_replace_based_edit_tool", "json_edit_tool", "sequentialthinking", "task_done"],
     )
 
 
-def create_production_config() -> DSPyTraeAgentConfig:
-    """Create a production-ready configuration."""
+# Convenience functions for common providers
+def configure_openai(
+    model: str = "gpt-4",
+    api_key: Optional[str] = None,
+    **kwargs
+) -> DSPyTraeAgentConfig:
+    """Create configuration for OpenAI models."""
+    if api_key:
+        os.environ["OPENAI_API_KEY"] = api_key
+
     return DSPyTraeAgentConfig(
         model=ModelConfig(
-            model="gpt-4-turbo",
-            temperature=0.0,
-            max_tokens=8000
-        ),
-        max_steps=50,
-        timeout=300.0,
-        retry_attempts=5,
-        enable_trajectory_recording=True,
-        verbose=False
+            model=model,
+            model_provider="openai",
+            **kwargs
+        )
+    )
+
+
+def configure_anthropic(
+    model: str = "claude-3-sonnet-20240229",
+    api_key: Optional[str] = None,
+    **kwargs
+) -> DSPyTraeAgentConfig:
+    """Create configuration for Anthropic models."""
+    if api_key:
+        os.environ["ANTHROPIC_API_KEY"] = api_key
+
+    return DSPyTraeAgentConfig(
+        model=ModelConfig(
+            model=model,
+            model_provider="anthropic",
+            **kwargs
+        )
+    )
+
+
+def configure_google(
+    model: str = "gemini-pro",
+    api_key: Optional[str] = None,
+    **kwargs
+) -> DSPyTraeAgentConfig:
+    """Create configuration for Google models."""
+    if api_key:
+        os.environ["GOOGLE_API_KEY"] = api_key
+
+    return DSPyTraeAgentConfig(
+        model=ModelConfig(
+            model=model,
+            model_provider="google",
+            **kwargs
+        )
     )

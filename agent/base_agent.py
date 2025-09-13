@@ -1,4 +1,5 @@
-# Copyright (c) 2025 ByteDance Ltd. and/or its affiliates
+
+```# Copyright (c) 2025 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: MIT
 
 """DSPy base agent implementation for trae-agent."""
@@ -11,6 +12,7 @@ import dspy
 from dspy.predict.react import ReAct
 
 from ..tools import get_dspy_tools, TRAE_AGENT_TOOL_NAMES
+from ..utils.config import DSPyTraeAgentConfig, get_default_config
 
 
 class AgentExecution:
@@ -47,27 +49,58 @@ class DSPyBaseAgent:
 
     def __init__(
         self,
+        config: Optional[DSPyTraeAgentConfig] = None,
         model: Optional[str] = None,
-        max_steps: int = 10,
+        max_steps: Optional[int] = None,
         tool_names: Optional[List[str]] = None,
         system_prompt: Optional[str] = None,
+        **kwargs
     ):
         """
         Initialize the DSPy base agent.
 
         Args:
+            config: Configuration object. If provided, other parameters are ignored.
             model: The model to use (e.g., "gpt-4", "claude-3-sonnet")
             max_steps: Maximum number of steps the agent can take
             tool_names: List of tool names to include. If None, uses default trae-agent tools
             system_prompt: Optional system prompt to use
+            **kwargs: Additional configuration parameters
         """
-        self.model = model
-        self.max_steps = max_steps
-        self.tool_names = tool_names or TRAE_AGENT_TOOL_NAMES
-        self.system_prompt = system_prompt
+        # Handle configuration
+        if config is None:
+            config = get_default_config()
+
+            # Override with provided parameters
+            if model is not None:
+                config.model.model = model
+            if max_steps is not None:
+                config.max_steps = max_steps
+            if tool_names is not None:
+                config.tools = tool_names
+            if system_prompt is not None:
+                config.system_prompt = system_prompt
+
+            # Apply any additional kwargs
+            config = config.copy_with_updates(**kwargs)
+
+        # Validate configuration
+        validation_errors = config.validate()
+        if validation_errors:
+            raise ValueError(f"Configuration validation failed: {'; '.join(validation_errors)}")
+
+        self.config = config
+        self.model = config.model.model
+        self.max_steps = config.max_steps
+        self.tool_names = config.tools
+        self.system_prompt = config.system_prompt
         self.task: Optional[str] = None
         self.trajectory_recorder: Optional[Any] = None
         self.cli_console: Optional[Any] = None
+
+        # Configure DSPy if not already configured
+        if not hasattr(dspy.settings, 'lm') or dspy.settings.lm is None:
+            config.configure_dspy()
 
         # Get DSPy tools
         self.tools = get_dspy_tools(self.tool_names)
@@ -335,8 +368,8 @@ Always ensure your solution is correct and tested before finishing."""
             model: The model name to use
         """
         self.model = model
-        # Note: In a real implementation, you would configure the LM here
-        # For now, we'll just store the model name
+        self.config.model.model = model
+        self.config.configure_dspy()
 
     def set_max_steps(self, max_steps: int):
         """
@@ -346,5 +379,24 @@ Always ensure your solution is correct and tested before finishing."""
             max_steps: Maximum number of steps
         """
         self.max_steps = max_steps
+        self.config.max_steps = max_steps
         # Recreate ReAct agent with new max steps
+        self._create_react_agent()
+
+    def get_config(self) -> DSPyTraeAgentConfig:
+        """Get the current configuration."""
+        return self.config
+
+    def update_config(self, **kwargs):
+        """Update configuration with new values."""
+        self.config = self.config.copy_with_updates(**kwargs)
+
+        # Update instance variables
+        self.model = self.config.model.model
+        self.max_steps = self.config.max_steps
+        self.tool_names = self.config.tools
+        self.system_prompt = self.config.system_prompt
+
+        # Reconfigure DSPy and recreate agent
+        self.config.configure_dspy()
         self._create_react_agent()
