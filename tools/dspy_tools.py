@@ -7,7 +7,7 @@ from typing import List, Optional
 
 import dspy
 
-from .bash_tool import bash_tool, get_bash_tool
+from .bash_tool import bash_tool, get_bash_tool  # Comment out for testing
 from .edit_tool import edit_tool, get_edit_tool
 from .json_edit_tool import json_edit_tool, get_json_edit_tool
 from .sequential_thinking_tool import sequential_thinking_tool, get_sequential_thinking_tool
@@ -30,7 +30,7 @@ def get_dspy_tools(tool_names: Optional[List[str]] = None) -> List[dspy.Tool]:
     """
     # Define all available tools with their DSPy Tool instances
     all_tools = {
-        "bash": get_bash_tool(),
+        # "bash": get_bash_tool(),  # Comment out for testing
         "str_replace_based_edit_tool": get_edit_tool(),
         "json_edit_tool": get_json_edit_tool(),
         "sequentialthinking": get_sequential_thinking_tool(),

@@ -181,8 +181,8 @@ class DSPyTrajectoryRecorder:
         self,
         prompt: str,
         response: str,
-        tokens_used: Optional[int] = None,
         execution_time: float,
+        tokens_used: Optional[int] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ):
         """

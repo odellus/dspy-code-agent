@@ -124,7 +124,15 @@ class _BashSession:
 
 
 # Global bash session for persistence
-_bash_session = _BashSession()
+_bash_session = None
+
+
+def get_bash_session():
+    """Get or create bash session."""
+    global _bash_session
+    if _bash_session is None:
+        _bash_session = _BashSession()
+    return _bash_session
 
 
 def bash_tool(command: str, restart: bool = False) -> str:
@@ -152,9 +160,9 @@ def bash_tool(command: str, restart: bool = False) -> str:
     global _bash_session
 
     try:
-        if restart or not _bash_session._started:
+        if restart or _bash_session is None:
             # Restart session
-            if _bash_session._started:
+            if _bash_session is not None:
                 asyncio.run(_bash_session.stop())
             _bash_session = _BashSession()
             asyncio.run(_bash_session.start())

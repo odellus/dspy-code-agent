@@ -4,6 +4,6 @@
 """DSPy-based agent implementations for trae-agent."""
 
 from .base_agent import DSPyBaseAgent
-from .dspy_trae_agent import DSPyTraeAgent
+from .trae_react_agent import TraeReactAgent
 
-__all__ = ["DSPyBaseAgent", "DSPyTraeAgent"]
+__all__ = ["DSPyBaseAgent", "TraeReactAgent"]

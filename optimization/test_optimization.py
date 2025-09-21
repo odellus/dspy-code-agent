@@ -1,6 +1,22 @@
+"""Test module for DSPy trae-agent optimization components."""
 
-This fix ensures that trailing slashes are only removed when the pattern doesn't explicitly end with a slash, preserving the intended URL matching behavior.
-'''
+import json
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Dict, List
+
+from dspy import Prediction
+
+from ..agent.dspy_trae_agent import DSPyTraeAgent
+from .gepa_optimizer import TraeAgentGEPACompiler
+from .swebench_metric import SWE_BenchMetric
+
+
+class MockPrediction:
+    """Mock prediction for testing purposes."""
+    
+    def __init__(self):
         self.patch = '''
 diff --git a/django/urls/resolvers.py b/django/urls/resolvers.py
 index abc123..def456 644

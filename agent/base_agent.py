@@ -1,5 +1,5 @@
 
-```# Copyright (c) 2025 ByteDance Ltd. and/or its affiliates
+# Copyright (c) 2025 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: MIT
 
 """DSPy base agent implementation for trae-agent."""
@@ -11,8 +11,13 @@ from typing import Any, Dict, List, Optional, Union
 import dspy
 from dspy.predict.react import ReAct
 
-from ..tools import get_dspy_tools, TRAE_AGENT_TOOL_NAMES
-from ..utils.config import DSPyTraeAgentConfig, get_default_config
+import sys
+from pathlib import Path
+sys.path.append(str(Path(__file__).parent.parent))
+
+from tools import get_dspy_tools, TRAE_AGENT_TOOL_NAMES
+from utils.config import DSPyTraeAgentConfig, get_default_config
+from .trae_react_agent import TraeReactAgent
 
 
 class AgentExecution:
@@ -105,8 +110,16 @@ class DSPyBaseAgent:
         # Get DSPy tools
         self.tools = get_dspy_tools(self.tool_names)
 
-        # Create ReAct agent
-        self._create_react_agent()
+        # Create TraeReactAgent instead of ReAct
+        self._create_trae_react_agent()
+
+    def _create_trae_react_agent(self):
+        """Create the TraeReactAgent with the appropriate configuration."""
+        # Create TraeReactAgent with the current tools and configuration
+        self.trae_react_agent = TraeReactAgent(
+            tools=self.tools,
+            max_steps=self.max_steps
+        )
 
     def _create_react_agent(self):
         """Create the ReAct agent with the appropriate signature."""
@@ -188,12 +201,14 @@ Always ensure your solution is correct and tested before finishing."""
         execution = AgentExecution(self.task)
 
         try:
-            # Execute the task using ReAct
-            result = self.react_agent(task=self.task)
+            # Execute the task using TraeReactAgent
+            result = self.trae_react_agent(task=self.task, base_commit=getattr(self, 'base_commit', 'main'))
 
             # Process the result
-            if hasattr(result, 'answer') and result.answer:
-                execution.complete(result.answer)
+            if hasattr(result, 'patch') and result.patch:
+                execution.complete(f"Task completed successfully. Generated patch:\n{result.patch}")
+            elif hasattr(result, 'trajectory') and result.trajectory:
+                execution.complete(f"Task completed successfully. Trajectory: {len(result.trajectory)} steps.")
             else:
                 execution.complete("Task completed successfully")
 
@@ -235,12 +250,14 @@ Always ensure your solution is correct and tested before finishing."""
         execution = AgentExecution(self.task)
 
         try:
-            # Execute the task using ReAct asynchronously
-            result = await self.react_agent.aforward(task=self.task)
+            # Execute the task using TraeReactAgent asynchronously
+            result = await self.trae_react_agent.forward(task=self.task, base_commit=getattr(self, 'base_commit', 'main'))
 
             # Process the result
-            if hasattr(result, 'answer') and result.answer:
-                execution.complete(result.answer)
+            if hasattr(result, 'patch') and result.patch:
+                execution.complete(f"Task completed successfully. Generated patch:\n{result.patch}")
+            elif hasattr(result, 'trajectory') and result.trajectory:
+                execution.complete(f"Task completed successfully. Trajectory: {len(result.trajectory)} steps.")
             else:
                 execution.complete("Task completed successfully")
 
@@ -343,8 +360,8 @@ Always ensure your solution is correct and tested before finishing."""
         self.tools.append(dspy_tool)
         self.tool_names.append(tool_name)
 
-        # Recreate ReAct agent with new tools
-        self._create_react_agent()
+        # Recreate TraeReact agent with new tools
+        self._create_trae_react_agent()
 
     def remove_tool(self, tool_name: str):
         """
@@ -357,8 +374,8 @@ Always ensure your solution is correct and tested before finishing."""
             self.tool_names.remove(tool_name)
             self.tools = [tool for tool in self.tools if tool.name != tool_name]
 
-            # Recreate ReAct agent with updated tools
-            self._create_react_agent()
+            # Recreate TraeReact agent with updated tools
+            self._create_trae_react_agent()
 
     def set_model(self, model: str):
         """
@@ -380,8 +397,8 @@ Always ensure your solution is correct and tested before finishing."""
         """
         self.max_steps = max_steps
         self.config.max_steps = max_steps
-        # Recreate ReAct agent with new max steps
-        self._create_react_agent()
+        # Recreate TraeReact agent with new max steps
+        self._create_trae_react_agent()
 
     def get_config(self) -> DSPyTraeAgentConfig:
         """Get the current configuration."""
@@ -399,4 +416,4 @@ Always ensure your solution is correct and tested before finishing."""
 
         # Reconfigure DSPy and recreate agent
         self.config.configure_dspy()
-        self._create_react_agent()
+        self._create_trae_react_agent()

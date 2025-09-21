@@ -1,6 +1,6 @@
 
 
-```# Copyright (c) 2025 ByteDance Ltd. and/or its affiliates
+# Copyright (c) 2025 ByteDance Ltd. and/or its affiliates
 # SPDX-License-Identifier: MIT
 
 """SWE-Bench metric for GEPA optimization of DSPy trae-agent."""
@@ -16,7 +16,7 @@ import dspy
 from dspy import Prediction
 
 
-class SWE BenchMetric:
+class SWE_BenchMetric:
     """
     GEPA-compatible metric for SWE-Bench evaluation.
 

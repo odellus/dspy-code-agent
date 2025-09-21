@@ -8,7 +8,7 @@ from .edit_tool import edit_tool
 from .json_edit_tool import json_edit_tool
 from .sequential_thinking_tool import sequential_thinking_tool
 from .task_done_tool import task_done_tool
-from .dspy_tools import get_dspy_tools
+from .dspy_tools import get_dspy_tools, TRAE_AGENT_TOOL_NAMES
 
 __all__ = [
     "bash_tool",
@@ -17,4 +17,5 @@ __all__ = [
     "sequential_thinking_tool",
     "task_done_tool",
     "get_dspy_tools",
+    "TRAE_AGENT_TOOL_NAMES",
 ]
